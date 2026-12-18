@@ -221,6 +221,9 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	token := cookieValue(r, cookieToken)
 	if token == "" {
 		data.Message = "Войдите через Vault, чтобы сервис получил ваши данные."
+		if r.URL.Query().Get("connection") == "cancelled" {
+			data.Message = "Подключение отменено. Вы можете подключить Vault позже."
+		}
 		renderPage(w, data)
 		return
 	}
@@ -345,7 +348,13 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "authorization failed: "+r.URL.Query().Get("error"), http.StatusBadRequest)
+		if r.URL.Query().Get("error") == "access_denied" {
+			clearCookie(w, cookieState)
+			clearCookie(w, cookieVerifier)
+			http.Redirect(w, r, "/?connection=cancelled", http.StatusSeeOther)
+			return
+		}
+		http.Error(w, "authorization failed", http.StatusBadRequest)
 		return
 	}
 
