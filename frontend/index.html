@@ -66,6 +66,15 @@
         {{end}}</div>{{else}}<p class="empty-state">Данные ещё не загружены.</p>{{end}}
       </section>
     </div>
+    {{if and (eq .ConsentStatus "active") .Fields}}
+    <section class="card"><h2>Оформление заказа</h2>
+      <form data-pdv-form method="post">{{range .Fields}}
+        <label>{{.Label}} <input required id="pdv-{{.Key}}" name="{{.Key}}" data-suggested="{{.Value}}"></label>
+      {{end}}
+      <div class="actions-row"><button class="btn btn-primary" type="submit">Оформить заказ</button></div>
+      <output hidden>Демонстрационный заказ оформлен.</output>
+    </form></section>
+    {{end}}
 
     <section class="card">
       <div class="card-header-row"><h2>Журнал синхронизации</h2>{{if .SyncSince}}<span class="caption muted">Последняя проверка: <span class="js-format-date" data-iso="{{.SyncSince}}">{{.SyncSince}}</span></span>{{end}}</div>
@@ -76,13 +85,6 @@
         {{if .Deleted}}<p class="muted">Удалённые поля: {{range .Deleted}}{{fieldLabel .}} {{end}}</p>{{end}}
       {{else}}<p class="empty-state">После подключения и предоставления права синхронизации здесь появятся изменения данных.</p>{{end}}
     </section>
-    {{if eq .ConsentStatus "active"}}{{if .Fields}}
-    <section class="card"><h2>Получатель заказа</h2>
-      <form data-pdv-form>{{range .Fields}}
-        <label>{{.Label}} <input id="pdv-{{.Key}}" name="{{.Key}}" data-suggested="{{.Value}}"></label>
-      {{end}}</form>
-    </section>
-    {{end}}{{end}}
   </main>
 </body>
 </html>
