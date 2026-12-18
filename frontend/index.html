@@ -68,7 +68,7 @@
     </div>
 
     <section class="card">
-      <div class="card-header-row"><h2>Журнал синхронизации</h2>{{if .SyncSince}}<span class="caption muted">Последняя проверка: {{.SyncSince}}</span>{{end}}</div>
+      <div class="card-header-row"><h2>Журнал синхронизации</h2>{{if .SyncSince}}<span class="caption muted">Последняя проверка: <span class="js-format-date" data-iso="{{.SyncSince}}">{{.SyncSince}}</span></span>{{end}}</div>
       {{if .SyncSince}}
         {{if .Changes}}<div class="kv-list">{{range .Changes}}
           <div class="kv-row"><span class="kv-key">{{.Label}}</span><span class="kv-val">{{.Value}} <span class="caption muted">· версия {{.Version}}</span></span></div>
@@ -76,6 +76,13 @@
         {{if .Deleted}}<p class="muted">Удалённые поля: {{range .Deleted}}{{fieldLabel .}} {{end}}</p>{{end}}
       {{else}}<p class="empty-state">После подключения и предоставления права синхронизации здесь появятся изменения данных.</p>{{end}}
     </section>
+    {{if eq .ConsentStatus "active"}}{{if .Fields}}
+    <section class="card"><h2>Получатель заказа</h2>
+      <form data-pdv-form>{{range .Fields}}
+        <label>{{.Label}} <input id="pdv-{{.Key}}" name="{{.Key}}" data-suggested="{{.Value}}"></label>
+      {{end}}</form>
+    </section>
+    {{end}}{{end}}
   </main>
 </body>
 </html>
