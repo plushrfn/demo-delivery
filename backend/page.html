@@ -29,8 +29,8 @@
       <h1>Оформление доставки через Personal Data Vault</h1>
       {{if .LoggedIn}}
         <p class="muted">Сервис получает только те данные, на которые вы дали согласие в Vault.</p>
-        <div class="actions-row"><a class="btn btn-secondary" href="/">Обновить данные и статус</a>
-          {{if and (eq .ConsentStatus "active") (eq .ConsentAccessType "sync")}}<a class="btn btn-secondary" href="/">Синхронизировать изменения</a>{{end}}
+        <div class="actions-row">
+          <a class="btn btn-secondary" href="/">Обновить данные и статус</a>
         </div>
       {{else}}
         <p class="muted">Выберите поля, которые сервис «Доставка» запросит у вашего хранилища PDV. После подтверждения согласия данные загрузятся автоматически.</p>

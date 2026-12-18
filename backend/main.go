@@ -220,7 +220,6 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	}
 	token := cookieValue(r, cookieToken)
 	if token == "" {
-		data.Message = "Войдите через Vault, чтобы сервис получил ваши данные."
 		renderPage(w, data)
 		return
 	}
@@ -236,7 +235,6 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		if consent.Status == "revoked" {
 			data.Message = "Согласие отозвано: сервис больше не получает ваши данные."
 		} else if consent.AccessType != "sync" {
-			data.Message = "Согласие активно (только чтение). Для синхронизации изменений включите тип «Синхронизация» для сервиса Delivery в Vault."
 			data.NeedSync = true
 		}
 	} else if status == http.StatusUnauthorized {
