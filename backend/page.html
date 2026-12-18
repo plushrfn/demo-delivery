@@ -66,6 +66,14 @@
         {{end}}</div>{{else}}<p class="empty-state">Данные ещё не загружены.</p>{{end}}
       </section>
     </div>
+    {{if .Fields}}
+    <section class="card"><h2>Оформление заказа</h2>
+      <form data-pdv-form>{{range .Fields}}
+        <label>{{.Label}} <input id="pdv-{{.Key}}" name="{{.Key}}" data-suggested="{{.Value}}"></label>
+      {{end}}
+      <div class="actions-row"><button class="btn btn-primary" type="submit">Заполнить и оформить</button></div>
+    </form></section>
+    {{end}}
 
     <section class="card">
       <div class="card-header-row"><h2>Журнал синхронизации</h2>{{if .SyncSince}}<span class="caption muted">Последняя проверка: {{.SyncSince}}</span>{{end}}</div>
