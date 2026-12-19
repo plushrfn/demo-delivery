@@ -49,3 +49,36 @@ if (document.readyState === 'loading') {
 } else {
   formatIsoDates();
 }
+
+const storageKey = 'delivery:choice';
+const summary = document.getElementById('choice');
+if (summary) {
+  try {
+    const saved = sessionStorage.getItem(storageKey);
+    if (saved) {
+      summary.querySelector('strong').textContent = saved;
+      summary.hidden = false;
+    }
+  } catch { /* Storage is optional in private browsing. */ }
+}
+
+const parcel = document.getElementById('parcel');
+const speed = document.getElementById('speed');
+const total = document.getElementById('total');
+if (parcel && speed) {
+  function calculate() {
+    total.value = Number(parcel.value) + Number(speed.value) + ' ₽';
+  }
+  parcel.addEventListener('change', calculate);
+  speed.addEventListener('change', calculate);
+  calculate();
+}
+
+for (const link of document.querySelectorAll('[data-choice]')) {
+  link.addEventListener('click', () => {
+    const choice = [parcel.selectedOptions[0].text, speed.selectedOptions[0].text, total.value].join(' — ');
+    try {
+      sessionStorage.setItem(storageKey, choice);
+    } catch { /* Allow navigation when storage is disabled. */ }
+  });
+}

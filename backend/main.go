@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -101,13 +102,20 @@ func authorizeURL(cfg config, challenge, state string) string {
 }
 
 // JSON-формы ответов Vault (BE-013 / BE-014).
+type nameParts struct {
+	FirstName  string `json:"first_name"`
+	LastName   string `json:"last_name"`
+	MiddleName string `json:"middle_name"`
+}
+
 type pdvField struct {
-	Key       string    `json:"key"`
-	Label     string    `json:"label"`
-	Value     string    `json:"value"`
-	Custom    bool      `json:"custom"`
-	Version   int64     `json:"version"`
-	UpdatedAt time.Time `json:"updated_at"`
+	NameParts *nameParts `json:"name_parts,omitempty"`
+	Key       string     `json:"key"`
+	Label     string     `json:"label"`
+	Value     string     `json:"value"`
+	Custom    bool       `json:"custom"`
+	Version   int64      `json:"version"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type dataResponse struct {
@@ -143,10 +151,21 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &app{cfg: cfg, client: &http.Client{Timeout: 5 * time.Second}}
+	a := &app{cfg: cfg, client: &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", a.home)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if cookieValue(r, cookieToken) != "" || r.URL.Query().Get("connection") == "cancelled" {
+			a.home(w, r)
+			return
+		}
+		a.overview(w, r)
+	})
+	mux.HandleFunc("GET /overview", a.overview)
+	mux.HandleFunc("GET /connect", a.home)
 	mux.HandleFunc("GET /login", a.login)
 	mux.HandleFunc("GET /callback", a.callback)
 	mux.HandleFunc("POST /logout", a.logout)
@@ -162,10 +181,36 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		_, _ = w.Write([]byte("pdv_demo_up 1\n"))
+	})
 
 	log.Printf("delivery demo listening on :%s (vault: %s, client: %s)", cfg.Port, cfg.VaultURL, cfg.ClientID)
-	server := &http.Server{Addr: ":" + cfg.Port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{
+		Addr: ":" + cfg.Port, Handler: secureDemo(mux),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
+	}
+	if os.Getenv("PDV_TLS") == "1" {
+		log.Fatal(server.ListenAndServeTLS("/tls/cert.pem", "/tls/key.pem"))
+	}
 	log.Fatal(server.ListenAndServe())
+}
+
+func secureDemo(next http.Handler) http.Handler {
+	protected := http.NewCrossOriginProtection().Handler(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil {
+			w.Header().Set("Strict-Transport-Security", "max-age=86400")
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		protected.ServeHTTP(w, r)
+	})
 }
 
 // apiGet выполняет GET к Vault с Bearer-токеном и разбирает JSON в dst.
@@ -181,7 +226,7 @@ func (a *app) apiGet(path, token string, dst any) (int, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if dst != nil && resp.StatusCode == http.StatusOK {
-		if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(dst); err != nil {
 			return resp.StatusCode, err
 		}
 	}
@@ -190,6 +235,7 @@ func (a *app) apiGet(path, token string, dst any) (int, error) {
 
 // pageData — всё, что рендерит главная страница.
 type pageData struct {
+	Overview          bool
 	LoggedIn          bool
 	ConsentStatus     string
 	ConsentAccessType string
@@ -213,6 +259,10 @@ func fieldLabel(key string) string {
 	return key
 }
 
+func (a *app) overview(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, pageData{Overview: true, LoggedIn: cookieValue(r, cookieToken) != ""})
+}
+
 func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	data := pageData{}
 	for _, scope := range a.cfg.Scopes {
@@ -220,6 +270,9 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	}
 	token := cookieValue(r, cookieToken)
 	if token == "" {
+		if cookieValue(r, cookieCursor) != "" {
+			clearCookie(w, r, cookieCursor)
+		}
 		if r.URL.Query().Get("connection") == "cancelled" {
 			data.Message = "Подключение отменено. Вы можете подключить Vault позже."
 		}
@@ -236,19 +289,31 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		data.ConsentAccessType = consent.AccessType
 		data.Scopes = consent.Scopes
 		if consent.Status == "revoked" {
-			data.Message = "Согласие отозвано: сервис больше не получает ваши данные."
+			clearCookie(w, r, cookieToken)
+			clearCookie(w, r, cookieCursor)
+			data.LoggedIn = false
+			data.Message = "Согласие отозвано. Сервис больше не получает ваши данные."
+			renderPage(w, data)
+			return
 		} else if consent.AccessType != "sync" {
 			data.NeedSync = true
 		}
-	} else if status == http.StatusUnauthorized {
-		clearCookie(w, cookieToken)
-		clearCookie(w, cookieCursor)
+	} else if status == http.StatusUnauthorized || status == http.StatusNotFound {
+		clearCookie(w, r, cookieToken)
+		clearCookie(w, r, cookieCursor)
 		data.LoggedIn = false
 		data.Message = "Сессия истекла. Подключите Vault снова."
 		renderPage(w, data)
 		return
 	} else {
 		data.Message = fmt.Sprintf("Статус согласия недоступен (HTTP %d).", status)
+	}
+	if data.ConsentStatus != "active" || (data.ConsentAccessType != "read" && data.ConsentAccessType != "sync") {
+		if data.Message == "" {
+			data.Message = "Не удалось проверить статус согласия."
+		}
+		renderPage(w, data)
+		return
 	}
 
 	var fields dataResponse
@@ -258,10 +323,18 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		data.Message += " Получение данных запрещено (согласие отозвано или поле не разрешено)."
 	} else if status == http.StatusOK {
 		data.Fields = fields.Fields
+	} else {
+		data.Message = "Не удалось получить данные. Обновите страницу."
+	}
+	if data.Message != "" {
+		renderPage(w, data)
+		return
 	}
 
-	if data.ConsentAccessType == "sync" && data.ConsentStatus == "active" {
+	if data.ConsentAccessType == "sync" {
 		a.sync(w, r, token, &data)
+	} else if cookieValue(r, cookieCursor) != "" {
+		clearCookie(w, r, cookieCursor)
 	}
 
 	renderPage(w, data)
@@ -280,15 +353,18 @@ func (a *app) sync(w http.ResponseWriter, r *http.Request, token string, data *p
 		return
 	}
 	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+		clearCookie(w, r, cookieCursor)
+		data.Message = "Не удалось продолжить синхронизацию. Обновите страницу."
 	case http.StatusOK:
+		if result.Since == "" {
+			data.Message = "Синхронизация не выполнена."
+			return
+		}
 		data.Changes = result.Changes
 		data.Deleted = result.Deleted
 		data.SyncSince = result.Since
-		if result.Since != "" {
-			http.SetCookie(w, &http.Cookie{Name: cookieCursor, Value: result.Since, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 86400})
-		}
-	case http.StatusForbidden:
-		data.Message += " Синхронизация запрещена: согласие должно иметь тип sync."
+		http.SetCookie(w, &http.Cookie{Name: cookieCursor, Value: result.Since, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 86400})
 	default:
 		data.Message += fmt.Sprintf(" Синхронизация недоступна (HTTP %d).", status)
 	}
@@ -327,8 +403,8 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieVerifier, Value: verifier, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
-	http.SetCookie(w, &http.Cookie{Name: cookieState, Value: state, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	http.SetCookie(w, &http.Cookie{Name: cookieVerifier, Value: verifier, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 600})
+	http.SetCookie(w, &http.Cookie{Name: cookieState, Value: state, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 600})
 	http.Redirect(w, r, authorizeURL(cfg, pkceChallenge(verifier), state), http.StatusSeeOther)
 }
 
@@ -347,8 +423,8 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	if code == "" {
 		if r.URL.Query().Get("error") == "access_denied" {
-			clearCookie(w, cookieState)
-			clearCookie(w, cookieVerifier)
+			clearCookie(w, r, cookieState)
+			clearCookie(w, r, cookieVerifier)
 			http.Redirect(w, r, "/?connection=cancelled", http.StatusSeeOther)
 			return
 		}
@@ -374,7 +450,7 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tokens tokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&tokens); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&tokens); err != nil {
 		http.Error(w, "invalid token response", http.StatusBadGateway)
 		return
 	}
@@ -388,17 +464,19 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	if tokens.ExpiresIn > 0 && tokens.ExpiresIn < maxAge {
 		maxAge = tokens.ExpiresIn
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieToken, Value: tokens.AccessToken, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
-	clearCookie(w, cookieState)
-	clearCookie(w, cookieVerifier)
-	clearCookie(w, cookieCursor) // новая авторизация — синхронизация с нуля
+	http.SetCookie(w, &http.Cookie{Name: cookieToken, Value: tokens.AccessToken, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: maxAge})
+	clearCookie(w, r, cookieState)
+	clearCookie(w, r, cookieVerifier)
+	clearCookie(w, r, cookieCursor) // новая авторизация — синхронизация с нуля
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // logout удаляет токен и курсор.
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {
-	clearCookie(w, cookieToken)
-	clearCookie(w, cookieCursor)
+	clearCookie(w, r, cookieVerifier)
+	clearCookie(w, r, cookieState)
+	clearCookie(w, r, cookieToken)
+	clearCookie(w, r, cookieCursor)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -410,8 +488,8 @@ func cookieValue(r *http.Request, name string) string {
 	return cookie.Value
 }
 
-func clearCookie(w http.ResponseWriter, name string) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+func clearCookie(w http.ResponseWriter, r *http.Request, name string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
 }
 
 //go:embed page.html
