@@ -10,7 +10,12 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand"><span class="brand-badge" aria-hidden="true">🚚</span><div><strong>Быстрая Доставка</strong><span class="brand-sub">Demo-сервис</span></div></div>
+      <a class="brand" href="/overview"><span class="brand-badge" aria-hidden="true">🚚</span><div><strong>Быстрая Доставка</strong><span class="brand-sub">Демо-сервис</span></div></a>
+      <nav>
+        <a href="/overview" {{if .Overview}}aria-current="page"{{end}}>Тарифы</a>
+        <a href="/connect" {{if not .Overview}}aria-current="page"{{end}}>Оформить доставку</a>
+      </nav>
+      {{if not .Overview}}
       <div class="topbar-actions">
         {{if .LoggedIn}}
           {{if eq .ConsentStatus "revoked"}}<span class="pill pill-danger">Согласие отозвано</span>
@@ -19,10 +24,40 @@
           <form method="post" action="/logout"><button class="btn btn-ghost" type="submit">Отключить локально</button></form>
         {{else}}<span class="pill pill-muted">Не подключено</span>{{end}}
       </div>
+      {{end}}
     </div>
   </header>
 
   <main class="container">
+    {{if .Overview}}
+    <section class="intro">
+      <div>
+        <h1>Доставка по городу</h1>
+        <p>Выберите размер отправления и срок доставки. Данные получателя можно заполнить через Personal Data Vault.</p>
+        <a class="btn" href="/connect">Заполнить данные получателя</a>
+      </div>
+      <svg viewBox="0 0 280 200" width="280" height="200" aria-hidden="true"><path d="M12 152C-8 80 255 180 250 64S80 42 46 58" fill="none" stroke="#99dcc2" stroke-width="3" stroke-dasharray="6 8"/>
+<path fill="#a5e3c9" fill-rule="evenodd" d="M41 88Q-5 40 41 30q46 10 0 58M32 52a9 9 0 1 0 18 0 9 9 0 1 0-18 0"/>
+<path fill="#f1ac45" d="M65 76l71-30 75 29v78l-75 34-71-34z"/>
+<path fill="#ffe1a0" d="M65 76l71-30 75 29-75 33z"/>
+<path fill="#cf7b32" d="M136 108l75-33v78l-75 34z"/>
+<path fill="#fff4d8" d="M94 64l17-7 76 29v34l-17 8V93zM80 111l35 16v22l-35-16z"/></svg>
+    </section>
+    <section class="card calculator">
+        <h2>Расчёт стоимости</h2>
+        <div class="options">
+          <label>Отправление
+            <select id="parcel"><option value="0">Документы</option><option value="100">Посылка до 5 кг</option><option value="250">Посылка до 15 кг</option></select>
+          </label>
+          <label>Срок доставки
+            <select id="speed"><option value="250">Стандарт · завтра</option><option value="490">Экспресс · сегодня</option></select>
+          </label>
+          <div>Демо-тариф<output id="total" for="parcel speed">250 ₽</output></div>
+        </div>
+        <a class="btn btn-primary" data-choice href="/connect">Перейти к оформлению</a>
+      </section>
+    {{else}}
+    <div id="choice" class="summary" hidden><strong></strong><a href="/overview">Изменить выбор</a></div>
     {{if .Message}}<div class="alert alert-warn" role="status">{{.Message}}</div>{{end}}
     <div id="selection-error" class="alert alert-error hidden" role="alert"></div>
     <section class="card">
@@ -30,7 +65,7 @@
       {{if .LoggedIn}}
         <p class="muted">Сервис получает только те данные, на которые вы дали согласие в Vault.</p>
         <div class="actions-row">
-          <a class="btn btn-secondary" href="/">Обновить данные и статус</a>
+          <a class="btn btn-secondary" href="/connect">Обновить данные и статус</a>
         </div>
       {{else}}
         <p class="muted">Выберите поля, которые сервис «Доставка» запросит у вашего хранилища PDV. После подтверждения согласия данные загрузятся автоматически.</p>
@@ -85,6 +120,7 @@
         {{if .Deleted}}<p class="muted">Удалённые поля: {{range .Deleted}}{{fieldLabel .}} {{end}}</p>{{end}}
       {{else}}<p class="empty-state">После подключения и предоставления права синхронизации здесь появятся изменения данных.</p>{{end}}
     </section>
+    {{end}}
   </main>
 </body>
 </html>
