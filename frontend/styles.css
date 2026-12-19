@@ -320,3 +320,5 @@ label { display: block; font-weight: 600; }
   .actions-row, .topbar-actions { align-items: stretch; }
   #connect-form .btn { font-size: 14px; padding-inline: 4px; }
 }
+
+.name-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr)); gap: 0 16px; }

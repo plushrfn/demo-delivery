@@ -102,13 +102,20 @@ func authorizeURL(cfg config, challenge, state string) string {
 }
 
 // JSON-формы ответов Vault (BE-013 / BE-014).
+type nameParts struct {
+	FirstName  string `json:"first_name"`
+	LastName   string `json:"last_name"`
+	MiddleName string `json:"middle_name"`
+}
+
 type pdvField struct {
-	Key       string    `json:"key"`
-	Label     string    `json:"label"`
-	Value     string    `json:"value"`
-	Custom    bool      `json:"custom"`
-	Version   int64     `json:"version"`
-	UpdatedAt time.Time `json:"updated_at"`
+	NameParts *nameParts `json:"name_parts,omitempty"`
+	Key       string     `json:"key"`
+	Label     string     `json:"label"`
+	Value     string     `json:"value"`
+	Custom    bool       `json:"custom"`
+	Version   int64      `json:"version"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type dataResponse struct {
@@ -263,6 +270,9 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	}
 	token := cookieValue(r, cookieToken)
 	if token == "" {
+		if cookieValue(r, cookieCursor) != "" {
+			clearCookie(w, r, cookieCursor)
+		}
 		if r.URL.Query().Get("connection") == "cancelled" {
 			data.Message = "Подключение отменено. Вы можете подключить Vault позже."
 		}
@@ -279,11 +289,16 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		data.ConsentAccessType = consent.AccessType
 		data.Scopes = consent.Scopes
 		if consent.Status == "revoked" {
-			data.Message = "Согласие отозвано: сервис больше не получает ваши данные."
+			clearCookie(w, r, cookieToken)
+			clearCookie(w, r, cookieCursor)
+			data.LoggedIn = false
+			data.Message = "Согласие отозвано. Сервис больше не получает ваши данные."
+			renderPage(w, data)
+			return
 		} else if consent.AccessType != "sync" {
 			data.NeedSync = true
 		}
-	} else if status == http.StatusUnauthorized {
+	} else if status == http.StatusUnauthorized || status == http.StatusNotFound {
 		clearCookie(w, r, cookieToken)
 		clearCookie(w, r, cookieCursor)
 		data.LoggedIn = false
@@ -293,6 +308,13 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	} else {
 		data.Message = fmt.Sprintf("Статус согласия недоступен (HTTP %d).", status)
 	}
+	if data.ConsentStatus != "active" || (data.ConsentAccessType != "read" && data.ConsentAccessType != "sync") {
+		if data.Message == "" {
+			data.Message = "Не удалось проверить статус согласия."
+		}
+		renderPage(w, data)
+		return
+	}
 
 	var fields dataResponse
 	if status, err := a.apiGet("/services/data", token, &fields); err != nil {
@@ -301,10 +323,18 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		data.Message += " Получение данных запрещено (согласие отозвано или поле не разрешено)."
 	} else if status == http.StatusOK {
 		data.Fields = fields.Fields
+	} else {
+		data.Message = "Не удалось получить данные. Обновите страницу."
+	}
+	if data.Message != "" {
+		renderPage(w, data)
+		return
 	}
 
-	if data.ConsentAccessType == "sync" && data.ConsentStatus == "active" {
+	if data.ConsentAccessType == "sync" {
 		a.sync(w, r, token, &data)
+	} else if cookieValue(r, cookieCursor) != "" {
+		clearCookie(w, r, cookieCursor)
 	}
 
 	renderPage(w, data)
@@ -323,15 +353,18 @@ func (a *app) sync(w http.ResponseWriter, r *http.Request, token string, data *p
 		return
 	}
 	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+		clearCookie(w, r, cookieCursor)
+		data.Message = "Не удалось продолжить синхронизацию. Обновите страницу."
 	case http.StatusOK:
+		if result.Since == "" {
+			data.Message = "Синхронизация не выполнена."
+			return
+		}
 		data.Changes = result.Changes
 		data.Deleted = result.Deleted
 		data.SyncSince = result.Since
-		if result.Since != "" {
-			http.SetCookie(w, &http.Cookie{Name: cookieCursor, Value: result.Since, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 86400})
-		}
-	case http.StatusForbidden:
-		data.Message += " Синхронизация запрещена: согласие должно иметь тип sync."
+		http.SetCookie(w, &http.Cookie{Name: cookieCursor, Value: result.Since, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: 86400})
 	default:
 		data.Message += fmt.Sprintf(" Синхронизация недоступна (HTTP %d).", status)
 	}
@@ -440,6 +473,8 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 
 // logout удаляет токен и курсор.
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {
+	clearCookie(w, r, cookieVerifier)
+	clearCookie(w, r, cookieState)
 	clearCookie(w, r, cookieToken)
 	clearCookie(w, r, cookieCursor)
 	http.Redirect(w, r, "/", http.StatusSeeOther)

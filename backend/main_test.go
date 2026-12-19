@@ -9,6 +9,50 @@ import (
 	"testing"
 )
 
+func TestUnavailableConsentStopsDataRequests(t *testing.T) {
+	for _, body := range []string{`{"status":"revoked","access_type":"sync"}`, `{"status":"active","access_type":"sync","scopes":1}`, `{"status":"active"}`, `{"status":`} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/services/consent" {
+				t.Errorf("unexpected request %s", r.URL.Path)
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		a := &app{cfg: config{VaultURL: server.URL}, client: server.Client()}
+		req := httptest.NewRequest(http.MethodGet, "/connect", nil)
+		req.AddCookie(&http.Cookie{Name: cookieToken, Value: "fixture"})
+		rec := httptest.NewRecorder()
+		a.home(rec, req)
+		server.Close()
+		if strings.Contains(body, "revoked") && !strings.Contains(rec.Body.String(), "connect-form") {
+			t.Fatal("missing reconnect form")
+		}
+	}
+}
+
+func TestNameInputs(t *testing.T) {
+	for _, parts := range []*nameParts{nil, {FirstName: "Анна Мария", LastName: "де Ла Крус"}} {
+		rec := httptest.NewRecorder()
+		renderPage(rec, pageData{LoggedIn: true, ConsentStatus: "active", Fields: []pdvField{
+			{Key: "full_name", Label: "ФИО", Value: "де Ла Крус Анна Мария", NameParts: parts},
+		}})
+		body := rec.Body.String()
+		for _, key := range []string{"first_name", "last_name", "middle_name"} {
+			if strings.Count(body, `name="`+key+`"`) != 1 {
+				t.Fatalf("missing or duplicate name input %s", key)
+			}
+		}
+		if strings.Contains(body, `name="full_name"`) || strings.Contains(body, `required id="pdv-middle-name"`) {
+			t.Fatal("expected separate inputs with optional patronymic")
+		}
+		if parts == nil && strings.Contains(body, "data-suggested=") {
+			t.Fatal("legacy name must be confirmed before suggesting individual parts")
+		}
+		if parts != nil && (!strings.Contains(body, `data-suggested="Анна Мария"`) || !strings.Contains(body, `data-suggested="де Ла Крус"`) || strings.Count(body, "data-suggested=") != 2) {
+			t.Fatal("incorrect suggestions")
+		}
+	}
+}
+
 func TestFrontendTemplateMatchesEmbeddedPage(t *testing.T) {
 	frontend, err := os.ReadFile("../frontend/index.html")
 	if err != nil {

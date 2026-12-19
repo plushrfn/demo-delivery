@@ -107,7 +107,16 @@
     {{if and (eq .ConsentStatus "active") .Fields}}
     <section class="card"><h2>Оформление заказа</h2>
       <form data-pdv-form method="post">{{range .Fields}}
+        {{if eq .Key "full_name"}}
+        <div class="name-parts">
+          <label>Имя <input required id="pdv-first-name" name="first_name" autocomplete="given-name" {{with .NameParts}}data-suggested="{{.FirstName}}"{{end}}></label>
+          <label>Фамилия <input required id="pdv-last-name" name="last_name" autocomplete="family-name" {{with .NameParts}}data-suggested="{{.LastName}}"{{end}}></label>
+          <label>Отчество (если есть) <input id="pdv-middle-name" name="middle_name" autocomplete="additional-name" {{with .NameParts}}{{if .MiddleName}}data-suggested="{{.MiddleName}}"{{end}}{{end}}></label>
+        </div>
+        {{if not .NameParts}}<p class="muted">Для автозаполнения сохраните имя и фамилию по отдельности в поле «ФИО» в Vault.</p>{{end}}
+        {{else}}
         <label>{{.Label}} <input required id="pdv-{{.Key}}" name="{{.Key}}" data-suggested="{{.Value}}"></label>
+        {{end}}
       {{end}}
       <div class="actions-row"><button class="btn btn-primary" type="submit">Оформить заказ</button></div>
       <output hidden>Демонстрационный заказ оформлен.</output>
