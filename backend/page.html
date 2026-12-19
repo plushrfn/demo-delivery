@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Быстрая Доставка — demo-сервис PDV</title>
+  <meta name="description" content="Рассчитайте стоимость доставки и заполните данные получателя через Personal Data Vault.">
+  <title>Быстрая Доставка | Демо-сервис PDV</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/overview"><span class="brand-badge" aria-hidden="true">🚚</span><div><strong>Быстрая Доставка</strong><span class="brand-sub">Демо-сервис</span></div></a>
+      <a class="brand" href="/overview"><span class="brand-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span><div><strong>Быстрая Доставка</strong><span class="brand-sub">Демо-сервис</span></div></a>
       <nav>
         <a href="/overview" {{if .Overview}}aria-current="page"{{end}}>Тарифы</a>
         <a href="/connect" {{if not .Overview}}aria-current="page"{{end}}>Оформить доставку</a>
@@ -34,27 +35,29 @@
       <div>
         <h1>Доставка по городу</h1>
         <p>Выберите размер отправления и срок доставки. Данные получателя можно заполнить через Personal Data Vault.</p>
-        <a class="btn" href="/connect">Заполнить данные получателя</a>
+        <a class="btn" href="#calculator">Рассчитать стоимость</a>
       </div>
-      <svg viewBox="0 0 280 200" width="280" height="200" aria-hidden="true"><path d="M12 152C-8 80 255 180 250 64S80 42 46 58" fill="none" stroke="#99dcc2" stroke-width="3" stroke-dasharray="6 8"/>
-<path fill="#a5e3c9" fill-rule="evenodd" d="M41 88Q-5 40 41 30q46 10 0 58M32 52a9 9 0 1 0 18 0 9 9 0 1 0-18 0"/>
-<path fill="#f1ac45" d="M65 76l71-30 75 29v78l-75 34-71-34z"/>
-<path fill="#ffe1a0" d="M65 76l71-30 75 29-75 33z"/>
-<path fill="#cf7b32" d="M136 108l75-33v78l-75 34z"/>
-<path fill="#fff4d8" d="M94 64l17-7 76 29v34l-17 8V93zM80 111l35 16v22l-35-16z"/></svg>
+      <svg viewBox="0 0 280 200" width="280" height="200" aria-hidden="true"><path d="M12 152C-8 80 255 180 250 64S80 42 46 58" fill="none" stroke="var(--art-1)" stroke-width="3" stroke-dasharray="6 8"/>
+<path fill="var(--art-2)" fill-rule="evenodd" d="M41 88Q-5 40 41 30q46 10 0 58M32 52a9 9 0 1 0 18 0 9 9 0 1 0-18 0"/>
+<path fill="var(--art-3)" d="M65 76l71-30 75 29v78l-75 34-71-34z"/>
+<path fill="var(--art-4)" d="M65 76l71-30 75 29-75 33z"/>
+<path fill="var(--art-5)" d="M136 108l75-33v78l-75 34z"/>
+<path fill="var(--art-6)" d="M94 64l17-7 76 29v34l-17 8V93zM80 111l35 16v22l-35-16z"/></svg>
     </section>
-    <section class="card calculator">
+    <section id="calculator" class="card calculator">
         <h2>Расчёт стоимости</h2>
         <div class="options">
           <label>Отправление
             <select id="parcel"><option value="0">Документы</option><option value="100">Посылка до 5 кг</option><option value="250">Посылка до 15 кг</option></select>
           </label>
           <label>Срок доставки
-            <select id="speed"><option value="250">Стандарт · завтра</option><option value="490">Экспресс · сегодня</option></select>
+            <select id="speed"><option value="250">Стандарт, завтра</option><option value="490">Экспресс, сегодня</option></select>
           </label>
-          <div>Демо-тариф<output id="total" for="parcel speed">250 ₽</output></div>
         </div>
-        <a class="btn btn-primary" data-choice href="/connect">Перейти к оформлению</a>
+        <div class="quote">
+          <div>Демо-тариф<output id="total" for="parcel speed">250 ₽</output></div>
+          <a class="btn btn-primary" data-choice href="/connect">Оформить доставку</a>
+        </div>
       </section>
     {{else}}
     <div id="choice" class="summary" hidden><strong></strong><a href="/overview">Изменить выбор</a></div>
@@ -97,7 +100,7 @@
       <section class="card">
         <h2>Данные получателя</h2>
         {{if .Fields}}<div class="kv-list">{{range .Fields}}
-          <div class="kv-row"><span class="kv-key">{{.Label}}</span><span class="kv-val">{{.Value}} <span class="caption muted">· версия {{.Version}}</span></span></div>
+          <div class="kv-row"><span class="kv-key">{{.Label}}</span><span class="kv-val">{{.Value}} <span class="caption muted">версия {{.Version}}</span></span></div>
         {{end}}</div>{{else}}<p class="empty-state">Данные ещё не загружены.</p>{{end}}
       </section>
     </div>
@@ -115,7 +118,7 @@
       <div class="card-header-row"><h2>Журнал синхронизации</h2>{{if .SyncSince}}<span class="caption muted">Последняя проверка: <span class="js-format-date" data-iso="{{.SyncSince}}">{{.SyncSince}}</span></span>{{end}}</div>
       {{if .SyncSince}}
         {{if .Changes}}<div class="kv-list">{{range .Changes}}
-          <div class="kv-row"><span class="kv-key">{{.Label}}</span><span class="kv-val">{{.Value}} <span class="caption muted">· версия {{.Version}}</span></span></div>
+          <div class="kv-row"><span class="kv-key">{{.Label}}</span><span class="kv-val">{{.Value}} <span class="caption muted">версия {{.Version}}</span></span></div>
         {{end}}</div>{{else}}<p class="empty-state">Обновлённых значений нет.</p>{{end}}
         {{if .Deleted}}<p class="muted">Удалённые поля: {{range .Deleted}}{{fieldLabel .}} {{end}}</p>{{end}}
       {{else}}<p class="empty-state">После подключения и предоставления права синхронизации здесь появятся изменения данных.</p>{{end}}

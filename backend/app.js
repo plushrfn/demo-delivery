@@ -76,7 +76,7 @@ if (parcel && speed) {
 
 for (const link of document.querySelectorAll('[data-choice]')) {
   link.addEventListener('click', () => {
-    const choice = [parcel.selectedOptions[0].text, speed.selectedOptions[0].text, total.value].join(' · ');
+    const choice = [parcel.selectedOptions[0].text, speed.selectedOptions[0].text, total.value].join(' — ');
     try {
       sessionStorage.setItem(storageKey, choice);
     } catch { /* Allow navigation when storage is disabled. */ }
